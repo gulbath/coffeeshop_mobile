@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../../core/backend/hybrid_auth_repositories.dart';
 import '../../../../../core/constants/api_endpoints.dart';
 import '../../../../../core/constants/app_config.dart';
 import '../../../../../core/errors/api_exception.dart';
@@ -166,9 +167,9 @@ class WorkerRepositoryImpl implements WorkerRepository {
 }
 
 final workerRepositoryProvider = Provider<WorkerRepository>((ref) {
-  if (AppConfig.isMockApiEnabled) {
-    return MockWorkerRepository(ref.watch(mockApiStoreProvider));
-  }
-  final dio = ref.watch(dioProvider);
-  return WorkerRepositoryImpl(dio);
+  return switch (AppConfig.backendMode) {
+    BackendMode.mock => MockWorkerRepository(ref.watch(mockApiStoreProvider)),
+    BackendMode.restApi => WorkerRepositoryImpl(ref.watch(dioProvider)),
+    BackendMode.hybrid => ref.watch(hybridWorkerRepositoryProvider),
+  };
 });

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../features/auth/domain/entities/user_role.dart';
 import '../features/auth/presentation/providers/auth_controller.dart';
 import '../features/auth/presentation/providers/auth_state.dart';
+import '../features/auth/presentation/providers/splash_gate_provider.dart';
 import '../features/auth/presentation/screens/login_screen.dart';
 import '../features/auth/presentation/screens/splash_screen.dart';
 import '../features/owner/catalog/presentation/screens/catalog_screen.dart';
@@ -81,16 +82,26 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     }
   });
 
+  ref.listen<bool>(splashGateProvider, (previous, next) {
+    if (previous != next) {
+      refreshNotifier.refresh();
+    }
+  });
+
   ref.onDispose(refreshNotifier.dispose);
 
   return GoRouter(
     initialLocation: AppRoutes.splash,
     refreshListenable: refreshNotifier,
     redirect: (context, state) {
+      final splashCompleted = ref.read(splashGateProvider);
       final authState = ref.read(authControllerProvider);
       final location = state.matchedLocation;
 
-      if (authState.status == AuthStatus.unknown) {
+      // Cold Start: tahan di Splash Screen hingga animasi pembuka selesai
+      // DAN validasi sesi awal telah rampung. Setelah selesai, Splash Screen
+      // tidak akan ditampilkan ulang selama proses aplikasi masih aktif.
+      if (!splashCompleted || authState.status == AuthStatus.unknown) {
         return location == AppRoutes.splash ? null : AppRoutes.splash;
       }
 
@@ -121,7 +132,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.splash,
         name: 'splash',
-        pageBuilder: (context, state) => AppMotion.buildPage(
+        pageBuilder: (context, state) => AppMotion.buildFadePage(
           state: state,
           child: const SplashScreen(),
         ),
@@ -129,7 +140,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.login,
         name: 'login',
-        pageBuilder: (context, state) => AppMotion.buildPage(
+        pageBuilder: (context, state) => AppMotion.buildFadePage(
           state: state,
           child: const LoginScreen(),
         ),

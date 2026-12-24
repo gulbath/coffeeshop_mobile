@@ -233,9 +233,28 @@ void main() {
     expect(find.text('Produk & Kategori'), findsOneWidget);
     expect(find.text('Es Kopi Susu Gula Aren'), findsOneWidget);
 
-    // Tambah Produk baru
+    // Tambah Produk baru — Wajib isi Resep terlebih dahulu (Langkah 1 -> Langkah 2)
     await tester.tap(find.byKey(const Key('catalog_add_button')));
     await tester.pumpAndSettle();
+
+    // Coba lanjut tanpa resep -> harus ditolak dengan pesan validasi
+    final nextStepBtn = find.byKey(const Key('product_recipe_next_button'));
+    await tester.ensureVisible(nextStepBtn);
+    await tester.tap(nextStepBtn);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('product_recipe_error_text')), findsOneWidget);
+
+    // Masukkan minimal 1 bahan resep lalu lanjut ke Langkah 2
+    await tester.enterText(
+      find.byKey(const Key('product_recipe_qty_field')),
+      '18',
+    );
+    await tester.tap(find.byKey(const Key('product_recipe_add_button')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(nextStepBtn);
+    await tester.tap(nextStepBtn);
+    await tester.pumpAndSettle();
+
     await tester.enterText(
       find.byKey(const Key('product_name_field')),
       'Caramel Macchiato',
@@ -249,6 +268,15 @@ void main() {
     await tester.tap(saveProd);
     await tester.pumpAndSettle();
     expect(find.text('Caramel Macchiato'), findsOneWidget);
+
+    // Hapus menu yang baru dibuat (Caramel Macchiato memiliki id 10 di MockOwnerStore)
+    final deleteBtn = find.byKey(const Key('product_delete_button_10'));
+    await tester.ensureVisible(deleteBtn);
+    await tester.tap(deleteBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hapus').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Caramel Macchiato'), findsNothing);
 
     // 2. Buka Resep Produk (7.3)
     await tester.tap(find.byKey(const Key('product_recipe_button_1')));

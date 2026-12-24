@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:coffeeshop_mobile/app/app.dart';
 import 'package:coffeeshop_mobile/app/router.dart';
 import 'package:coffeeshop_mobile/core/errors/api_exception.dart';
 import 'package:coffeeshop_mobile/core/storage/secure_storage_service.dart';
+import 'package:coffeeshop_mobile/core/widgets/bouncing_dots_loader.dart';
 import 'package:coffeeshop_mobile/features/auth/data/repositories/auth_repository_impl.dart';
 import 'package:coffeeshop_mobile/features/auth/domain/entities/auth_session.dart';
 import 'package:coffeeshop_mobile/features/auth/domain/entities/auth_user.dart';
@@ -41,6 +44,7 @@ class _FakeSecureStorage implements SecureStorageService {
 class _FakeAuthRepository implements AuthRepository {
   AuthUser? activeUser;
   bool logoutCalled = false;
+  Completer<AuthUser>? pendingMeCompleter;
 
   static const ownerUser = AuthUser(
     id: 1,
@@ -85,8 +89,14 @@ class _FakeAuthRepository implements AuthRepository {
 
   @override
   Future<AuthUser> getCurrentUser() async {
+    if (pendingMeCompleter != null) {
+      return pendingMeCompleter!.future;
+    }
     if (activeUser == null) {
-      throw const ApiException(statusCode: 401, message: 'Unauthenticated');
+      throw const ApiException(
+        statusCode: 401,
+        message: 'Sesi login Anda telah berakhir. Silakan masuk kembali.',
+      );
     }
     return activeUser!;
   }
@@ -244,6 +254,203 @@ void main() {
 
     expect(repo.logoutCalled, isTrue);
     expect(storage.token, isNull);
+    expect(find.byKey(const Key('lima_splash_screen')), findsNothing);
+    expect(find.byKey(const Key('lima_login_screen')), findsOneWidget);
     expect(find.text('Masuk'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Cold start unauthenticated shows clean animated Splash for ~3.2s then transitions to Login',
+      (WidgetTester tester) async {
+    final storage = _FakeSecureStorage();
+    final repo = _FakeAuthRepository();
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          secureStorageServiceProvider.overrideWithValue(storage),
+          authRepositoryProvider.overrideWithValue(repo),
+        ],
+        child: const CoffeeShopApp(),
+      ),
+    );
+
+    // Pada 0.5 detik: Splash tampil bersih tanpa tombol, loader, form, atau tagline
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byKey(const Key('lima_splash_screen')), findsOneWidget);
+    expect(find.byKey(const Key('splash_logo_animated')), findsOneWidget);
+    expect(find.byType(BouncingDotsLoader), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byKey(const Key('lima_login_screen')), findsNothing);
+
+    // Pada 2.5 detik: masih stabil di Splash Screen
+    await tester.pump(const Duration(milliseconds: 2000));
+    expect(find.byKey(const Key('lima_splash_screen')), findsOneWidget);
+    expect(find.byKey(const Key('lima_login_screen')), findsNothing);
+
+    // Setelah animasi 3.2 detik selesai + transisi fade: berpindah ke Login
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('lima_splash_screen')), findsNothing);
+    expect(find.byKey(const Key('lima_login_screen')), findsOneWidget);
+    expect(find.text('LIMA'), findsOneWidget);
+    expect(find.text('Sistem Manajemen Operasional Kedai'), findsOneWidget);
+    expect(
+      find.text(
+        'Akses akun dikelola oleh Owner. Hubungi pemilik kedai jika terkendala login.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Daftar'), findsNothing);
+    expect(find.textContaining('Lupa'), findsNothing);
+  });
+
+  testWidgets(
+      'Cold start with valid session runs Splash then routes directly to Dashboard without showing Login',
+      (WidgetTester tester) async {
+    final storage = _FakeSecureStorage()..token = 'token-owner';
+    final repo = _FakeAuthRepository()
+      ..activeUser = _FakeAuthRepository.ownerUser;
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          secureStorageServiceProvider.overrideWithValue(storage),
+          authRepositoryProvider.overrideWithValue(repo),
+        ],
+        child: const CoffeeShopApp(),
+      ),
+    );
+
+    await tester.pump(const Duration(milliseconds: 1000));
+    expect(find.byKey(const Key('lima_splash_screen')), findsOneWidget);
+    expect(find.byKey(const Key('lima_login_screen')), findsNothing);
+
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('lima_splash_screen')), findsNothing);
+    expect(find.byKey(const Key('lima_login_screen')), findsNothing);
+    expect(find.text('Dashboard Owner'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Cold start with expired token clears storage and routes from Splash to Login',
+      (WidgetTester tester) async {
+    final storage = _FakeSecureStorage()
+      ..token = 'expired-token'
+      ..role = 'owner';
+    final repo = _FakeAuthRepository()..activeUser = null;
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          secureStorageServiceProvider.overrideWithValue(storage),
+          authRepositoryProvider.overrideWithValue(repo),
+        ],
+        child: const CoffeeShopApp(),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+    expect(storage.token, isNull);
+    expect(storage.role, isNull);
+    expect(find.byKey(const Key('lima_login_screen')), findsOneWidget);
+    expect(
+      find.text('Sesi login Anda telah berakhir. Silakan masuk kembali.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets(
+      'Reduced motion displays intact static logo on Splash without animation',
+      (WidgetTester tester) async {
+    final storage = _FakeSecureStorage()..token = 'token-owner';
+    final pendingCheck = Completer<AuthUser>();
+    final repo = _FakeAuthRepository()..pendingMeCompleter = pendingCheck;
+
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: ProviderScope(
+          overrides: [
+            secureStorageServiceProvider.overrideWithValue(storage),
+            authRepositoryProvider.overrideWithValue(repo),
+          ],
+          child: const CoffeeShopApp(),
+        ),
+      ),
+    );
+
+    await tester.pump();
+    expect(find.byKey(const Key('lima_splash_screen')), findsOneWidget);
+    expect(find.byKey(const Key('splash_logo_static')), findsOneWidget);
+    expect(find.byKey(const Key('splash_logo_animated')), findsNothing);
+
+    pendingCheck.complete(_FakeAuthRepository.ownerUser);
+    await tester.pumpAndSettle();
+    expect(find.text('Dashboard Owner'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Returning from background preserves last screen and never replays Splash',
+      (WidgetTester tester) async {
+    final storage = _FakeSecureStorage()..token = 'token-owner';
+    final repo = _FakeAuthRepository()
+      ..activeUser = _FakeAuthRepository.ownerUser;
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          secureStorageServiceProvider.overrideWithValue(storage),
+          authRepositoryProvider.overrideWithValue(repo),
+        ],
+        child: const CoffeeShopApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Dashboard Owner'), findsOneWidget);
+
+    // Simulasi aplikasi diminimalkan lalu dibuka kembali dari App Switcher
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(find.byKey(const Key('lima_splash_screen')), findsNothing);
+    expect(find.text('Dashboard Owner'), findsOneWidget);
+
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('lima_splash_screen')), findsNothing);
+    expect(find.text('Dashboard Owner'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Returning from background with revoked session clears token and goes straight to Login without Splash',
+      (WidgetTester tester) async {
+    final storage = _FakeSecureStorage()..token = 'token-owner';
+    final repo = _FakeAuthRepository()
+      ..activeUser = _FakeAuthRepository.ownerUser;
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          secureStorageServiceProvider.overrideWithValue(storage),
+          authRepositoryProvider.overrideWithValue(repo),
+        ],
+        child: const CoffeeShopApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Dashboard Owner'), findsOneWidget);
+
+    // Server mencabut sesi saat aplikasi berada di background
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    repo.activeUser = null;
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(storage.token, isNull);
+    expect(find.byKey(const Key('lima_splash_screen')), findsNothing);
+    expect(find.byKey(const Key('lima_login_screen')), findsOneWidget);
   });
 }

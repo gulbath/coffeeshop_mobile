@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../../core/backend/hybrid_catalog_inventory_repositories.dart';
 import '../../../../../core/constants/api_endpoints.dart';
 import '../../../../../core/constants/app_config.dart';
 import '../../../../../core/errors/api_exception.dart';
@@ -228,8 +229,10 @@ class InventoryRepositoryImpl implements InventoryRepository {
 }
 
 final inventoryRepositoryProvider = Provider<InventoryRepository>((ref) {
-  if (AppConfig.isMockApiEnabled) {
-    return MockInventoryRepository(ref.watch(mockOwnerStoreProvider));
-  }
-  return InventoryRepositoryImpl(ref.watch(dioProvider));
+  return switch (AppConfig.backendMode) {
+    BackendMode.mock =>
+      MockInventoryRepository(ref.watch(mockOwnerStoreProvider)),
+    BackendMode.restApi => InventoryRepositoryImpl(ref.watch(dioProvider)),
+    BackendMode.hybrid => ref.watch(hybridInventoryRepositoryProvider),
+  };
 });

@@ -1,3 +1,4 @@
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -25,34 +26,104 @@ class SalesLineChartCard extends StatelessWidget {
       0,
       (maxVal, p) => p.revenue > maxVal ? p.revenue : maxVal,
     );
-    final safeMaxY = maxRevenue <= 0 ? 100000.0 : (maxRevenue * 1.2);
+    final totalRevenue = points.fold<double>(0, (sum, p) => sum + p.revenue);
+    final totalTx = points.fold<int>(0, (sum, p) => sum + p.transactionsCount);
+    final safeMaxY = maxRevenue <= 0 ? 100000.0 : (maxRevenue * 1.22);
 
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.md),
+        padding: const EdgeInsets.all(AppSpacing.lg),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title, style: AppTypography.titleSm()),
-            const SizedBox(height: 2),
-            Text(
-              subtitle,
-              style: AppTypography.labelMd(color: AppColors.textSecondary),
+            Wrap(
+              spacing: AppSpacing.gutter,
+              runSpacing: AppSpacing.sm,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: AppTypography.titleSm()),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: AppTypography.labelMd(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+                if (points.isNotEmpty)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.secondarySurface,
+                      borderRadius: BorderRadius.circular(AppRadius.full),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          CupertinoIcons.chart_bar_alt_fill,
+                          size: 14,
+                          color: AppColors.secondaryDark,
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            '${FormatRupiah.format(totalRevenue)} • $totalTx trx',
+                            style: AppTypography.labelSm(
+                              color: AppColors.primary,
+                            ).copyWith(fontWeight: FontWeight.w600).tabular,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
             ),
-            const SizedBox(height: AppSpacing.md),
+            const SizedBox(height: AppSpacing.lg),
             if (points.isEmpty)
               SizedBox(
-                height: 160,
+                height: 180,
                 child: Center(
-                  child: Text(
-                    'Belum ada data grafik pada periode ini.',
-                    style: AppTypography.bodyMd(color: AppColors.textSecondary),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: AppColors.secondarySurface,
+                          borderRadius: BorderRadius.circular(AppRadius.input),
+                        ),
+                        child: const Icon(
+                          CupertinoIcons.graph_square,
+                          size: 20,
+                          color: AppColors.secondaryDark,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      Text(
+                        'Belum ada data grafik pada periode ini.',
+                        style: AppTypography.bodyMd(
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               )
             else
               SizedBox(
-                height: 200,
+                height: 224,
                 child: LineChart(
                   LineChartData(
                     minY: 0,
@@ -61,9 +132,10 @@ class SalesLineChartCard extends StatelessWidget {
                       show: true,
                       drawVerticalLine: false,
                       horizontalInterval: safeMaxY / 4,
-                      getDrawingHorizontalLine: (_) => const FlLine(
-                        color: AppColors.border,
+                      getDrawingHorizontalLine: (_) => FlLine(
+                        color: AppColors.border.withValues(alpha: 0.8),
                         strokeWidth: 1,
+                        dashArray: const [4, 4],
                       ),
                     ),
                     borderData: FlBorderData(show: false),
@@ -81,7 +153,7 @@ class SalesLineChartCard extends StatelessWidget {
                           interval: safeMaxY / 4,
                           getTitlesWidget: (value, meta) {
                             return Padding(
-                              padding: const EdgeInsets.only(right: 6),
+                              padding: const EdgeInsets.only(right: 8),
                               child: Text(
                                 FormatRupiah.compact(value),
                                 style: AppTypography.labelSm(
@@ -97,14 +169,14 @@ class SalesLineChartCard extends StatelessWidget {
                         sideTitles: SideTitles(
                           showTitles: true,
                           interval: 1,
-                          reservedSize: 28,
+                          reservedSize: 30,
                           getTitlesWidget: (value, meta) {
                             final idx = value.round();
                             if (idx < 0 || idx >= points.length) {
                               return const SizedBox.shrink();
                             }
                             return Padding(
-                              padding: const EdgeInsets.only(top: 6),
+                              padding: const EdgeInsets.only(top: 8),
                               child: Text(
                                 points[idx].label,
                                 style: AppTypography.labelSm(
@@ -117,17 +189,23 @@ class SalesLineChartCard extends StatelessWidget {
                       ),
                     ),
                     lineTouchData: LineTouchData(
+                      handleBuiltInTouches: true,
                       touchTooltipData: LineTouchTooltipData(
+                        tooltipBorderRadius: BorderRadius.circular(
+                          AppRadius.input,
+                        ),
                         getTooltipColor: (_) => AppColors.primary,
                         getTooltipItems: (touchedSpots) {
                           return touchedSpots.map((spot) {
                             final idx = spot.x.round();
-                            final point =
-                                idx >= 0 && idx < points.length
-                                    ? points[idx]
-                                    : null;
+                            final point = idx >= 0 && idx < points.length
+                                ? points[idx]
+                                : null;
+                            final txInfo = point != null
+                                ? '\n${point.transactionsCount} transaksi'
+                                : '';
                             return LineTooltipItem(
-                              '${point?.label ?? ''}\n${FormatRupiah.format(spot.y)}',
+                              '${point?.label ?? ''}\n${FormatRupiah.format(spot.y)}$txInfo',
                               AppTypography.labelSm(
                                 color: AppColors.textOnPrimary,
                               ).tabular,
@@ -143,7 +221,8 @@ class SalesLineChartCard extends StatelessWidget {
                             FlSpot(i.toDouble(), points[i].revenue),
                         ],
                         isCurved: true,
-                        curveSmoothness: 0.25,
+                        preventCurveOverShooting: true,
+                        curveSmoothness: 0.28,
                         color: AppColors.secondary,
                         barWidth: 3,
                         isStrokeCapRound: true,
@@ -158,7 +237,14 @@ class SalesLineChartCard extends StatelessWidget {
                         ),
                         belowBarData: BarAreaData(
                           show: true,
-                          color: AppColors.secondary.withValues(alpha: 0.14),
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              AppColors.secondary.withValues(alpha: 0.22),
+                              AppColors.secondary.withValues(alpha: 0.0),
+                            ],
+                          ),
                         ),
                       ),
                     ],

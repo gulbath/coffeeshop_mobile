@@ -684,6 +684,22 @@ class MockOwnerStore {
     return updated;
   }
 
+  Future<void> deleteProduct(int id) async {
+    await _delay();
+    final idx = _products.indexWhere((p) => p.id == id);
+    if (idx == -1) {
+      throw const ApiException(
+        statusCode: 404,
+        message: 'Produk tidak ditemukan.',
+      );
+    }
+    final removed = _products[idx];
+    _products = _products.where((p) => p.id != id).toList();
+    _recipes.remove(id);
+    _syncProductCountsAndHpp();
+    _recordLog('delete', 'products', 'Menghapus produk ${removed.name}');
+  }
+
   // Ingredients & Recipes
   Future<List<Ingredient>> getIngredients() async {
     await _delay();
@@ -1290,6 +1306,9 @@ class MockCatalogRepository implements CatalogRepository {
 
   @override
   Future<Product> deactivateProduct(int id) => _store.deactivateProduct(id);
+
+  @override
+  Future<void> deleteProduct(int id) => _store.deleteProduct(id);
 }
 
 class MockInventoryRepository implements InventoryRepository {

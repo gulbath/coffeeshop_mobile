@@ -47,4 +47,6 @@ abstract interface class CatalogRepository {
   });
 
   Future<Product> deactivateProduct(int id);
+
+  Future<void> deleteProduct(int id);
 }

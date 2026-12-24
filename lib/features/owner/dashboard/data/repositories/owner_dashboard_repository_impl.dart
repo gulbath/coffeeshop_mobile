@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../../core/backend/hybrid_finance_dashboard_operations_repositories.dart';
 import '../../../../../core/constants/api_endpoints.dart';
 import '../../../../../core/constants/app_config.dart';
 import '../../../../../core/errors/api_exception.dart';
@@ -30,8 +31,11 @@ class OwnerDashboardRepositoryImpl implements OwnerDashboardRepository {
 
 final ownerDashboardRepositoryProvider =
     Provider<OwnerDashboardRepository>((ref) {
-  if (AppConfig.isMockApiEnabled) {
-    return MockOwnerDashboardRepository(ref.watch(mockOwnerStoreProvider));
-  }
-  return OwnerDashboardRepositoryImpl(ref.watch(dioProvider));
+  return switch (AppConfig.backendMode) {
+    BackendMode.mock =>
+      MockOwnerDashboardRepository(ref.watch(mockOwnerStoreProvider)),
+    BackendMode.restApi =>
+      OwnerDashboardRepositoryImpl(ref.watch(dioProvider)),
+    BackendMode.hybrid => ref.watch(hybridOwnerDashboardRepositoryProvider),
+  };
 });

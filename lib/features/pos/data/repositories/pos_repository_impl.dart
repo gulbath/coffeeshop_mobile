@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/backend/hybrid_pos_repository.dart';
 import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/constants/app_config.dart';
 import '../../../../core/errors/api_exception.dart';
@@ -155,8 +156,9 @@ class PosRepositoryImpl implements PosRepository {
 }
 
 final posRepositoryProvider = Provider<PosRepository>((ref) {
-  if (AppConfig.isMockApiEnabled) {
-    return MockPosRepository(ref.watch(mockPosStoreProvider));
-  }
-  return PosRepositoryImpl(ref.watch(dioProvider));
+  return switch (AppConfig.backendMode) {
+    BackendMode.mock => MockPosRepository(ref.watch(mockPosStoreProvider)),
+    BackendMode.restApi => PosRepositoryImpl(ref.watch(dioProvider)),
+    BackendMode.hybrid => ref.watch(hybridPosRepositoryProvider),
+  };
 });

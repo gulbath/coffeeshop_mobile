@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/backend/hybrid_auth_repositories.dart';
 import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/constants/app_config.dart';
 import '../../../../core/errors/api_exception.dart';
@@ -72,12 +73,12 @@ class ProfileRepositoryImpl implements ProfileRepository {
 }
 
 final profileRepositoryProvider = Provider<ProfileRepository>((ref) {
-  if (AppConfig.isMockApiEnabled) {
-    return MockProfileRepository(
-      ref.watch(mockApiStoreProvider),
-      ref.watch(secureStorageServiceProvider),
-    );
-  }
-  final dio = ref.watch(dioProvider);
-  return ProfileRepositoryImpl(dio);
+  return switch (AppConfig.backendMode) {
+    BackendMode.mock => MockProfileRepository(
+        ref.watch(mockApiStoreProvider),
+        ref.watch(secureStorageServiceProvider),
+      ),
+    BackendMode.restApi => ProfileRepositoryImpl(ref.watch(dioProvider)),
+    BackendMode.hybrid => ref.watch(hybridProfileRepositoryProvider),
+  };
 });

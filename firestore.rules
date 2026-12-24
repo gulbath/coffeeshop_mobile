@@ -1,0 +1,1124 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — LIMA CoffeeShop (Offline-First POS & Ops)
+// ===============================================================
+//
+// Spark Plan (Client-Only Firebase Auth + Cloud Firestore).
+// Roles are stored in `users/{uid}` and verified via `get()` on
+// `users/$(request.auth.uid)`. The initial Owner account must be
+// provisioned via Firebase Console / Admin SDK; client-side rules
+// strictly prohibit creating new `owner` accounts or escalating
+// a `worker` role to `owner`.
+//
+// Collection: users
+// Document ID: {userId} (Firebase Auth UID for online-provisioned accounts, or UUID for offline-created workers)
+// Fields:
+//   - remote_id: string (required, 1..128 chars, == userId, immutable)
+//   - firebase_uid: string|null (optional, 1..128 chars, == userId when non-null, immutable)
+//   - name: string (required, 1..120 chars)
+//   - email: string (required, valid email, 3..200 chars)
+//   - phone: string|null (optional, <= 32 chars)
+//   - role: string (required, 'owner' | 'worker', immutable; create restricted to 'worker')
+//   - is_active: bool (required)
+//   - created_at: string (required, ISO-8601, immutable)
+//   - updated_at: string (required, ISO-8601)
+//   - synced_at: timestamp|null (optional, serverTimestamp)
+//
+// Collection: shop_settings
+// Document ID: 'default' (singleton)
+// Fields:
+//   - remote_id: string (required, == 'default', immutable)
+//   - shop_name: string (required, 1..120 chars)
+//   - address: string (required, 0..500 chars)
+//   - phone: string (required, 0..32 chars)
+//   - receipt_header: string (required, 0..300 chars)
+//   - receipt_footer: string (required, 0..300 chars)
+//   - tax_enabled: bool (required)
+//   - tax_percent: number (required, 0..100)
+//   - discount_enabled: bool (required)
+//   - default_discount_percent: number (required, 0..100)
+//   - updated_at: string (required, ISO-8601)
+//   - synced_at: timestamp|null (optional)
+//
+// Collection: categories
+// Document ID: {categoryId}
+// Fields:
+//   - remote_id: string (required, 1..128 chars, == categoryId, immutable)
+//   - name: string (required, 1..120 chars)
+//   - description: string|null (optional, <= 500 chars)
+//   - is_active: bool (required)
+//   - created_at: string (required, ISO-8601, immutable)
+//   - updated_at: string (required, ISO-8601)
+//   - deleted_at: string|null (optional, ISO-8601)
+//   - synced_at: timestamp|null (optional)
+//
+// Collection: products
+// Document ID: {productId}
+// Fields:
+//   - remote_id: string (required, 1..128 chars, == productId, immutable)
+//   - category_remote_id: string (required, 1..128 chars)
+//   - name: string (required, 1..150 chars)
+//   - sku: string|null (optional, <= 64 chars)
+//   - price: number (required, >= 0)
+//   - description: string|null (optional, <= 1000 chars)
+//   - image_url: string|null (optional, http(s) URL <= 1024 chars)
+//   - is_available: bool (required)
+//   - is_active: bool (required)
+//   - created_at: string (required, ISO-8601, immutable)
+//   - updated_at: string (required, ISO-8601)
+//   - deleted_at: string|null (optional, ISO-8601)
+//   - synced_at: timestamp|null (optional)
+//
+// Collection: ingredients
+// Document ID: {ingredientId}
+// Fields:
+//   - remote_id: string (required, 1..128 chars, == ingredientId, immutable)
+//   - name: string (required, 1..150 chars)
+//   - unit: string (required, 'gram' | 'ml' | 'pcs')
+//   - current_stock: number (required, >= 0; workers may only decrease)
+//   - min_stock: number (required, >= 0)
+//   - cost_per_unit: number (required, >= 0)
+//   - created_at: string (required, ISO-8601, immutable)
+//   - updated_at: string (required, ISO-8601)
+//   - deleted_at: string|null (optional, ISO-8601)
+//   - synced_at: timestamp|null (optional)
+//
+// Collection: product_recipes
+// Document ID: {productRemoteId}
+// Fields:
+//   - product_remote_id: string (required, 1..128 chars, == productRemoteId, immutable)
+//   - items: list (required, size 0..50; map items with ingredient_remote_id & quantity > 0)
+//   - updated_at: string (required, ISO-8601)
+//   - synced_at: timestamp|null (optional)
+//
+// Collection: stock_movements (append-only audit ledger)
+// Document ID: {movementId}
+// Fields:
+//   - remote_id: string (required, 1..128 chars, == movementId)
+//   - ingredient_remote_id: string (required, 1..128 chars)
+//   - ingredient_name: string (required, 1..150 chars)
+//   - unit: string (required, 'gram' | 'ml' | 'pcs')
+//   - type: string (required, 'stock_in' | 'sale' | 'adjustment'; workers restricted to 'sale')
+//   - quantity_change: number (required; 'stock_in' > 0, 'sale' < 0)
+//   - stock_before: number (required, >= 0)
+//   - stock_after: number (required, >= 0)
+//   - unit_cost: number|null (optional, >= 0)
+//   - reason: string|null (optional, <= 500 chars)
+//   - actor_name: string|null (optional, <= 120 chars)
+//   - reference_id: string|null (optional, <= 128 chars)
+//   - created_at: string (required, ISO-8601)
+//   - updated_at: string (required, ISO-8601)
+//   - synced_at: timestamp|null (optional)
+//
+// Collection: transactions
+// Document ID: {transactionId}
+// Fields:
+//   - remote_id: string (required, 1..128 chars, == transactionId, immutable)
+//   - invoice_number: string (required, 1..64 chars, immutable)
+//   - status: string (required; create: 'pending'|'paid'; update: 'pending' -> 'paid'|'expired'|'failed'|'cancelled')
+//   - payment_method: string (required, 'cash' | 'qris', immutable)
+//   - subtotal: number (required, >= 0, immutable)
+//   - discount_amount: number (required, >= 0, immutable)
+//   - tax_amount: number (required, >= 0, immutable)
+//   - total_amount: number (required, >= 0, immutable)
+//   - total_hpp: number (required, >= 0, immutable)
+//   - amount_received: number|null (optional, >= 0, immutable)
+//   - change_amount: number|null (optional, >= 0, immutable)
+//   - worker_name: string|null (optional, <= 120 chars, immutable)
+//   - qris_payload: string|null (optional, <= 1024 chars, immutable)
+//   - qris_image_url: string|null (optional, http(s) URL <= 1024 chars, immutable)
+//   - qris_expires_at: string|null (optional, ISO-8601, immutable)
+//   - paid_at: string|null (optional, ISO-8601)
+//   - items: list (required, size 1..100, immutable)
+//   - created_at: string (required, ISO-8601, immutable)
+//   - updated_at: string (required, ISO-8601)
+//   - synced_at: timestamp|null (optional)
+//
+// Collection: expense_categories (Owner-only)
+// Document ID: {categoryId}
+// Fields:
+//   - remote_id: string (required, 1..128 chars, == categoryId, immutable)
+//   - name: string (required, 1..120 chars)
+//   - is_active: bool (required)
+//   - created_at: string (required, ISO-8601, immutable)
+//   - updated_at: string (required, ISO-8601)
+//   - synced_at: timestamp|null (optional)
+//
+// Collection: expenses (Owner-only)
+// Document ID: {expenseId}
+// Fields:
+//   - remote_id: string (required, 1..128 chars, == expenseId, immutable)
+//   - category_remote_id: string (required, 1..128 chars)
+//   - title: string (required, 1..150 chars)
+//   - amount: number (required, >= 0)
+//   - expense_date: string (required, ISO-8601)
+//   - notes: string|null (optional, <= 1000 chars)
+//   - receipt_image_url: string|null (optional, http(s) URL <= 1024 chars)
+//   - local_receipt_file_name: string|null (optional, <= 255 chars)
+//   - created_at: string (required, ISO-8601, immutable)
+//   - updated_at: string (required, ISO-8601)
+//   - deleted_at: string|null (optional, ISO-8601)
+//   - synced_at: timestamp|null (optional)
+//
+// Collection: activity_logs (append-only audit trail)
+// Document ID: {logId}
+// Fields:
+//   - remote_id: string (required, 1..128 chars, == logId)
+//   - actor_name: string (required, 1..120 chars)
+//   - actor_role: string (required, 'owner' | 'worker', == caller's role)
+//   - action: string (required, 1..80 chars)
+//   - module: string (required, 1..80 chars)
+//   - description: string (required, 1..500 chars)
+//   - created_at: string (required, ISO-8601)
+//   - updated_at: string (required, ISO-8601)
+//   - synced_at: timestamp|null (optional)
+//
+// Collection: notifications
+// Document ID: {notificationId}
+// Fields:
+//   - remote_id: string (required, 1..128 chars, == notificationId, immutable)
+//   - title: string (required, 1..150 chars, immutable)
+//   - body: string (required, 1..1000 chars, immutable)
+//   - type: string (required, 1..50 chars, immutable; workers restricted to 'low_stock')
+//   - is_read: bool (required; workers restricted to false on create)
+//   - created_at: string (required, ISO-8601, immutable)
+//   - updated_at: string (required, ISO-8601)
+//   - synced_at: timestamp|null (optional)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Authentication & Role Helper Functions
+    // ===============================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAuthenticated() {
+      return isSignedIn();
+    }
+
+    function isSelf(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function userDocPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function userDoc() {
+      return get(userDocPath());
+    }
+
+    function isActiveUser() {
+      return isSignedIn() &&
+        exists(userDocPath()) &&
+        userDoc().data.is_active == true;
+    }
+
+    function isOwner() {
+      return isActiveUser() && userDoc().data.role == 'owner';
+    }
+
+    function isWorker() {
+      return isActiveUser() && userDoc().data.role == 'worker';
+    }
+
+    // ===============================================================
+    // Schema, Type & Constraint Helper Functions
+    // ===============================================================
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isNumber(val) {
+      return val is int || val is float;
+    }
+
+    function isNonNegativeNumber(val) {
+      return isNumber(val) && val >= 0 && val <= 1000000000000;
+    }
+
+    function isPositiveNumber(val) {
+      return isNumber(val) && val > 0 && val <= 1000000000000;
+    }
+
+    function isPercent(val) {
+      return isNumber(val) && val >= 0 && val <= 100;
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isBoundedString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isOptionalNullableString(data, field, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalNullableNonNegativeNumber(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        isNonNegativeNumber(data[field]);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() >= 3 &&
+        email.size() <= 200 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidUrl(url) {
+      return url is string &&
+        url.size() >= 8 &&
+        url.size() <= 1024 &&
+        (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    function isOptionalNullableUrl(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        isValidUrl(data[field]);
+    }
+
+    function isValidIsoDateString(val) {
+      return val is string &&
+        val.size() >= 19 &&
+        val.size() <= 40 &&
+        val.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})?$");
+    }
+
+    function isOptionalNullableIsoDate(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        isValidIsoDateString(data[field]);
+    }
+
+    function isOptionalSyncedAt(data) {
+      return !('synced_at' in data) ||
+        data.synced_at == null ||
+        data.synced_at is timestamp;
+    }
+
+    function isValidIngredientUnit(unit) {
+      return unit is string && unit in ['gram', 'ml', 'pcs'];
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update rules)
+    // ===============================================================
+
+    function isValidUser(data, userId) {
+      return hasOnlyAllowedFields([
+          'remote_id',
+          'firebase_uid',
+          'name',
+          'email',
+          'phone',
+          'role',
+          'is_active',
+          'created_at',
+          'updated_at',
+          'synced_at'
+        ]) &&
+        hasRequiredFields([
+          'remote_id',
+          'name',
+          'email',
+          'role',
+          'is_active',
+          'created_at',
+          'updated_at'
+        ]) &&
+        isNonEmptyString(data.remote_id, 128) &&
+        data.remote_id == userId &&
+        (!('firebase_uid' in data) ||
+          data.firebase_uid == null ||
+          (isNonEmptyString(data.firebase_uid, 128) && data.firebase_uid == userId)) &&
+        isNonEmptyString(data.name, 120) &&
+        isValidEmail(data.email) &&
+        isOptionalNullableString(data, 'phone', 32) &&
+        data.role in ['owner', 'worker'] &&
+        data.is_active is bool &&
+        isValidIsoDateString(data.created_at) &&
+        isValidIsoDateString(data.updated_at) &&
+        isOptionalSyncedAt(data);
+    }
+
+    function isValidShopSettings(data, docId) {
+      return hasOnlyAllowedFields([
+          'remote_id',
+          'shop_name',
+          'address',
+          'phone',
+          'receipt_header',
+          'receipt_footer',
+          'tax_enabled',
+          'tax_percent',
+          'discount_enabled',
+          'default_discount_percent',
+          'updated_at',
+          'synced_at'
+        ]) &&
+        hasRequiredFields([
+          'remote_id',
+          'shop_name',
+          'address',
+          'phone',
+          'receipt_header',
+          'receipt_footer',
+          'tax_enabled',
+          'tax_percent',
+          'discount_enabled',
+          'default_discount_percent',
+          'updated_at'
+        ]) &&
+        data.remote_id == 'default' &&
+        data.remote_id == docId &&
+        isNonEmptyString(data.shop_name, 120) &&
+        isBoundedString(data.address, 500) &&
+        isBoundedString(data.phone, 32) &&
+        isBoundedString(data.receipt_header, 300) &&
+        isBoundedString(data.receipt_footer, 300) &&
+        data.tax_enabled is bool &&
+        isPercent(data.tax_percent) &&
+        data.discount_enabled is bool &&
+        isPercent(data.default_discount_percent) &&
+        isValidIsoDateString(data.updated_at) &&
+        isOptionalSyncedAt(data);
+    }
+
+    function isValidCategory(data, categoryId) {
+      return hasOnlyAllowedFields([
+          'remote_id',
+          'name',
+          'description',
+          'is_active',
+          'created_at',
+          'updated_at',
+          'deleted_at',
+          'synced_at'
+        ]) &&
+        hasRequiredFields([
+          'remote_id',
+          'name',
+          'is_active',
+          'created_at',
+          'updated_at'
+        ]) &&
+        isNonEmptyString(data.remote_id, 128) &&
+        data.remote_id == categoryId &&
+        isNonEmptyString(data.name, 120) &&
+        isOptionalNullableString(data, 'description', 500) &&
+        data.is_active is bool &&
+        isValidIsoDateString(data.created_at) &&
+        isValidIsoDateString(data.updated_at) &&
+        isOptionalNullableIsoDate(data, 'deleted_at') &&
+        isOptionalSyncedAt(data);
+    }
+
+    function isValidProduct(data, productId) {
+      return hasOnlyAllowedFields([
+          'remote_id',
+          'category_remote_id',
+          'name',
+          'sku',
+          'price',
+          'description',
+          'image_url',
+          'is_available',
+          'is_active',
+          'created_at',
+          'updated_at',
+          'deleted_at',
+          'synced_at'
+        ]) &&
+        hasRequiredFields([
+          'remote_id',
+          'category_remote_id',
+          'name',
+          'price',
+          'is_available',
+          'is_active',
+          'created_at',
+          'updated_at'
+        ]) &&
+        isNonEmptyString(data.remote_id, 128) &&
+        data.remote_id == productId &&
+        isNonEmptyString(data.category_remote_id, 128) &&
+        isNonEmptyString(data.name, 150) &&
+        isOptionalNullableString(data, 'sku', 64) &&
+        isNonNegativeNumber(data.price) &&
+        isOptionalNullableString(data, 'description', 1000) &&
+        isOptionalNullableUrl(data, 'image_url') &&
+        data.is_available is bool &&
+        data.is_active is bool &&
+        isValidIsoDateString(data.created_at) &&
+        isValidIsoDateString(data.updated_at) &&
+        isOptionalNullableIsoDate(data, 'deleted_at') &&
+        isOptionalSyncedAt(data);
+    }
+
+    function isValidIngredient(data, ingredientId) {
+      return hasOnlyAllowedFields([
+          'remote_id',
+          'name',
+          'unit',
+          'current_stock',
+          'min_stock',
+          'cost_per_unit',
+          'created_at',
+          'updated_at',
+          'deleted_at',
+          'synced_at'
+        ]) &&
+        hasRequiredFields([
+          'remote_id',
+          'name',
+          'unit',
+          'current_stock',
+          'min_stock',
+          'cost_per_unit',
+          'created_at',
+          'updated_at'
+        ]) &&
+        isNonEmptyString(data.remote_id, 128) &&
+        data.remote_id == ingredientId &&
+        isNonEmptyString(data.name, 150) &&
+        isValidIngredientUnit(data.unit) &&
+        isNonNegativeNumber(data.current_stock) &&
+        isNonNegativeNumber(data.min_stock) &&
+        isNonNegativeNumber(data.cost_per_unit) &&
+        isValidIsoDateString(data.created_at) &&
+        isValidIsoDateString(data.updated_at) &&
+        isOptionalNullableIsoDate(data, 'deleted_at') &&
+        isOptionalSyncedAt(data);
+    }
+
+    function isValidRecipeItem(item) {
+      return item is map &&
+        item.keys().hasOnly(['ingredient_remote_id', 'quantity']) &&
+        item.keys().hasAll(['ingredient_remote_id', 'quantity']) &&
+        isNonEmptyString(item.ingredient_remote_id, 128) &&
+        isPositiveNumber(item.quantity);
+    }
+
+    function isValidProductRecipe(data, productRemoteId) {
+      return hasOnlyAllowedFields([
+          'product_remote_id',
+          'items',
+          'updated_at',
+          'synced_at'
+        ]) &&
+        hasRequiredFields([
+          'product_remote_id',
+          'items',
+          'updated_at'
+        ]) &&
+        isNonEmptyString(data.product_remote_id, 128) &&
+        data.product_remote_id == productRemoteId &&
+        data.items is list &&
+        data.items.size() <= 50 &&
+        (data.items.size() == 0 || isValidRecipeItem(data.items[0])) &&
+        isValidIsoDateString(data.updated_at) &&
+        isOptionalSyncedAt(data);
+    }
+
+    function isValidStockMovement(data, movementId) {
+      return hasOnlyAllowedFields([
+          'remote_id',
+          'ingredient_remote_id',
+          'ingredient_name',
+          'unit',
+          'type',
+          'quantity_change',
+          'stock_before',
+          'stock_after',
+          'unit_cost',
+          'reason',
+          'actor_name',
+          'reference_id',
+          'created_at',
+          'updated_at',
+          'synced_at'
+        ]) &&
+        hasRequiredFields([
+          'remote_id',
+          'ingredient_remote_id',
+          'ingredient_name',
+          'unit',
+          'type',
+          'quantity_change',
+          'stock_before',
+          'stock_after',
+          'created_at',
+          'updated_at'
+        ]) &&
+        isNonEmptyString(data.remote_id, 128) &&
+        data.remote_id == movementId &&
+        isNonEmptyString(data.ingredient_remote_id, 128) &&
+        isNonEmptyString(data.ingredient_name, 150) &&
+        isValidIngredientUnit(data.unit) &&
+        data.type in ['stock_in', 'sale', 'adjustment'] &&
+        isNumber(data.quantity_change) &&
+        data.quantity_change >= -1000000000 &&
+        data.quantity_change <= 1000000000 &&
+        (data.type != 'stock_in' || data.quantity_change > 0) &&
+        (data.type != 'sale' || data.quantity_change < 0) &&
+        isNonNegativeNumber(data.stock_before) &&
+        isNonNegativeNumber(data.stock_after) &&
+        isOptionalNullableNonNegativeNumber(data, 'unit_cost') &&
+        isOptionalNullableString(data, 'reason', 500) &&
+        isOptionalNullableString(data, 'actor_name', 120) &&
+        isOptionalNullableString(data, 'reference_id', 128) &&
+        isValidIsoDateString(data.created_at) &&
+        isValidIsoDateString(data.updated_at) &&
+        isOptionalSyncedAt(data);
+    }
+
+    function isValidTransactionItem(item) {
+      return item is map &&
+        item.keys().hasOnly([
+          'product_id',
+          'product_remote_id',
+          'product_name',
+          'unit_price',
+          'unit_hpp',
+          'quantity',
+          'subtotal'
+        ]) &&
+        item.keys().hasAll([
+          'product_id',
+          'product_name',
+          'unit_price',
+          'unit_hpp',
+          'quantity',
+          'subtotal'
+        ]) &&
+        item.product_id is int &&
+        item.product_id >= 0 &&
+        isOptionalNullableString(item, 'product_remote_id', 128) &&
+        isNonEmptyString(item.product_name, 150) &&
+        isNonNegativeNumber(item.unit_price) &&
+        isNonNegativeNumber(item.unit_hpp) &&
+        item.quantity is int &&
+        item.quantity >= 1 &&
+        item.quantity <= 10000 &&
+        isNonNegativeNumber(item.subtotal);
+    }
+
+    function isValidTransaction(data, transactionId) {
+      return hasOnlyAllowedFields([
+          'remote_id',
+          'invoice_number',
+          'status',
+          'payment_method',
+          'subtotal',
+          'discount_amount',
+          'tax_amount',
+          'total_amount',
+          'total_hpp',
+          'amount_received',
+          'change_amount',
+          'worker_name',
+          'qris_payload',
+          'qris_image_url',
+          'qris_expires_at',
+          'paid_at',
+          'items',
+          'created_at',
+          'updated_at',
+          'synced_at'
+        ]) &&
+        hasRequiredFields([
+          'remote_id',
+          'invoice_number',
+          'status',
+          'payment_method',
+          'subtotal',
+          'discount_amount',
+          'tax_amount',
+          'total_amount',
+          'total_hpp',
+          'items',
+          'created_at',
+          'updated_at'
+        ]) &&
+        isNonEmptyString(data.remote_id, 128) &&
+        data.remote_id == transactionId &&
+        isNonEmptyString(data.invoice_number, 64) &&
+        data.status in ['pending', 'paid', 'expired', 'failed', 'cancelled'] &&
+        data.payment_method in ['cash', 'qris'] &&
+        isNonNegativeNumber(data.subtotal) &&
+        isNonNegativeNumber(data.discount_amount) &&
+        isNonNegativeNumber(data.tax_amount) &&
+        isNonNegativeNumber(data.total_amount) &&
+        isNonNegativeNumber(data.total_hpp) &&
+        isOptionalNullableNonNegativeNumber(data, 'amount_received') &&
+        isOptionalNullableNonNegativeNumber(data, 'change_amount') &&
+        isOptionalNullableString(data, 'worker_name', 120) &&
+        isOptionalNullableString(data, 'qris_payload', 1024) &&
+        isOptionalNullableUrl(data, 'qris_image_url') &&
+        isOptionalNullableIsoDate(data, 'qris_expires_at') &&
+        isOptionalNullableIsoDate(data, 'paid_at') &&
+        data.items is list &&
+        data.items.size() >= 1 &&
+        data.items.size() <= 100 &&
+        isValidTransactionItem(data.items[0]) &&
+        isValidIsoDateString(data.created_at) &&
+        isValidIsoDateString(data.updated_at) &&
+        isOptionalSyncedAt(data);
+    }
+
+    function isValidExpenseCategory(data, categoryId) {
+      return hasOnlyAllowedFields([
+          'remote_id',
+          'name',
+          'is_active',
+          'created_at',
+          'updated_at',
+          'synced_at'
+        ]) &&
+        hasRequiredFields([
+          'remote_id',
+          'name',
+          'is_active',
+          'created_at',
+          'updated_at'
+        ]) &&
+        isNonEmptyString(data.remote_id, 128) &&
+        data.remote_id == categoryId &&
+        isNonEmptyString(data.name, 120) &&
+        data.is_active is bool &&
+        isValidIsoDateString(data.created_at) &&
+        isValidIsoDateString(data.updated_at) &&
+        isOptionalSyncedAt(data);
+    }
+
+    function isValidExpense(data, expenseId) {
+      return hasOnlyAllowedFields([
+          'remote_id',
+          'category_remote_id',
+          'title',
+          'amount',
+          'expense_date',
+          'notes',
+          'receipt_image_url',
+          'local_receipt_file_name',
+          'created_at',
+          'updated_at',
+          'deleted_at',
+          'synced_at'
+        ]) &&
+        hasRequiredFields([
+          'remote_id',
+          'category_remote_id',
+          'title',
+          'amount',
+          'expense_date',
+          'created_at',
+          'updated_at'
+        ]) &&
+        isNonEmptyString(data.remote_id, 128) &&
+        data.remote_id == expenseId &&
+        isNonEmptyString(data.category_remote_id, 128) &&
+        isNonEmptyString(data.title, 150) &&
+        isNonNegativeNumber(data.amount) &&
+        isValidIsoDateString(data.expense_date) &&
+        isOptionalNullableString(data, 'notes', 1000) &&
+        isOptionalNullableUrl(data, 'receipt_image_url') &&
+        isOptionalNullableString(data, 'local_receipt_file_name', 255) &&
+        isValidIsoDateString(data.created_at) &&
+        isValidIsoDateString(data.updated_at) &&
+        isOptionalNullableIsoDate(data, 'deleted_at') &&
+        isOptionalSyncedAt(data);
+    }
+
+    function isValidActivityLog(data, logId) {
+      return hasOnlyAllowedFields([
+          'remote_id',
+          'actor_name',
+          'actor_role',
+          'action',
+          'module',
+          'description',
+          'created_at',
+          'updated_at',
+          'synced_at'
+        ]) &&
+        hasRequiredFields([
+          'remote_id',
+          'actor_name',
+          'actor_role',
+          'action',
+          'module',
+          'description',
+          'created_at',
+          'updated_at'
+        ]) &&
+        isNonEmptyString(data.remote_id, 128) &&
+        data.remote_id == logId &&
+        isNonEmptyString(data.actor_name, 120) &&
+        data.actor_role in ['owner', 'worker'] &&
+        isNonEmptyString(data.action, 80) &&
+        isNonEmptyString(data.module, 80) &&
+        isNonEmptyString(data.description, 500) &&
+        isValidIsoDateString(data.created_at) &&
+        isValidIsoDateString(data.updated_at) &&
+        isOptionalSyncedAt(data);
+    }
+
+    function isValidNotification(data, notificationId) {
+      return hasOnlyAllowedFields([
+          'remote_id',
+          'title',
+          'body',
+          'type',
+          'is_read',
+          'created_at',
+          'updated_at',
+          'synced_at'
+        ]) &&
+        hasRequiredFields([
+          'remote_id',
+          'title',
+          'body',
+          'type',
+          'is_read',
+          'created_at',
+          'updated_at'
+        ]) &&
+        isNonEmptyString(data.remote_id, 128) &&
+        data.remote_id == notificationId &&
+        isNonEmptyString(data.title, 150) &&
+        isNonEmptyString(data.body, 1000) &&
+        isNonEmptyString(data.type, 50) &&
+        data.is_read is bool &&
+        isValidIsoDateString(data.created_at) &&
+        isValidIsoDateString(data.updated_at) &&
+        isOptionalSyncedAt(data);
+    }
+
+    // ===============================================================
+    // 1. Users & RBAC Accounts (`users/{userId}`)
+    // ===============================================================
+    match /users/{userId} {
+      // Active users may read their own profile; Owners may read any user.
+      allow get: if isActiveUser() && (isSelf(userId) || userDoc().data.role == 'owner');
+
+      // Only Owners may list user accounts (protects worker/owner PII).
+      allow list: if isOwner();
+
+      // Only Owners may create accounts from client, strictly as 'worker'
+      // (Owner accounts must be seeded via Firebase Console / Admin SDK).
+      allow create: if isOwner() &&
+        isValidUser(request.resource.data, userId) &&
+        request.resource.data.role == 'worker';
+
+      // Owners may update worker accounts (without escalating role to 'owner')
+      // OR update their own name/updated_at/synced_at (without changing role or is_active).
+      // Workers cannot modify any user account, including their own.
+      allow update: if isOwner() &&
+        isValidUser(request.resource.data, userId) &&
+        (
+          (
+            resource.data.role == 'worker' &&
+            request.resource.data.role == 'worker' &&
+            areImmutableFieldsUnchanged(['remote_id', 'firebase_uid', 'role', 'created_at'])
+          ) ||
+          (
+            isSelf(userId) &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'updated_at', 'synced_at'])
+          )
+        );
+
+      // Soft-disable via `is_active: false` instead of deleting user accounts.
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // 2. Shop Settings (`shop_settings/default`)
+    // ===============================================================
+    match /shop_settings/{docId} {
+      // Workers need shop settings for POS tax, discount, and receipts.
+      allow read: if isActiveUser();
+
+      allow create: if isOwner() &&
+        docId == 'default' &&
+        isValidShopSettings(request.resource.data, docId);
+
+      allow update: if isOwner() &&
+        docId == 'default' &&
+        isValidShopSettings(request.resource.data, docId) &&
+        areImmutableFieldsUnchanged(['remote_id']);
+
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // 3. Product Categories (`categories/{categoryId}`)
+    // ===============================================================
+    match /categories/{categoryId} {
+      allow read: if isActiveUser();
+
+      allow create: if isOwner() &&
+        isValidCategory(request.resource.data, categoryId);
+
+      allow update: if isOwner() &&
+        isValidCategory(request.resource.data, categoryId) &&
+        areImmutableFieldsUnchanged(['remote_id', 'created_at']);
+
+      // Soft-delete via `deleted_at` or deactivate via `is_active`.
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // 4. Products (`products/{productId}`)
+    // ===============================================================
+    match /products/{productId} {
+      allow read: if isActiveUser();
+
+      allow create: if isOwner() &&
+        isValidProduct(request.resource.data, productId);
+
+      allow update: if isOwner() &&
+        isValidProduct(request.resource.data, productId) &&
+        areImmutableFieldsUnchanged(['remote_id', 'created_at']);
+
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // 5. Ingredients / Inventory (`ingredients/{ingredientId}`)
+    // ===============================================================
+    match /ingredients/{ingredientId} {
+      allow read: if isActiveUser();
+
+      allow create: if isOwner() &&
+        isValidIngredient(request.resource.data, ingredientId);
+
+      // Owners may update all mutable ingredient fields (including restock,
+      // cost, min_stock, and soft-delete). Workers may ONLY deduct `current_stock`
+      // during a POS sale (0 <= new <= old) while leaving all metadata untouched.
+      allow update: if isActiveUser() &&
+        isValidIngredient(request.resource.data, ingredientId) &&
+        areImmutableFieldsUnchanged(['remote_id', 'created_at']) &&
+        (
+          isOwner() ||
+          (
+            isWorker() &&
+            resource.data.get('deleted_at', null) == null &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'current_stock',
+              'updated_at',
+              'synced_at'
+            ]) &&
+            request.resource.data.current_stock <= resource.data.current_stock
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // 6. Product Recipes / BOM (`product_recipes/{productRemoteId}`)
+    // ===============================================================
+    match /product_recipes/{productRemoteId} {
+      allow read: if isActiveUser();
+
+      allow create: if isOwner() &&
+        isValidProductRecipe(request.resource.data, productRemoteId);
+
+      allow update: if isOwner() &&
+        isValidProductRecipe(request.resource.data, productRemoteId) &&
+        areImmutableFieldsUnchanged(['product_remote_id']);
+
+      allow delete: if isOwner();
+    }
+
+    // ===============================================================
+    // 7. Stock Movements (`stock_movements/{movementId}`) — Immutable Ledger
+    // ===============================================================
+    match /stock_movements/{movementId} {
+      allow read: if isActiveUser();
+
+      // Owners may log stock_in, sale, or adjustment.
+      // Workers may ONLY log sale deductions (quantity_change < 0).
+      allow create: if isActiveUser() &&
+        isValidStockMovement(request.resource.data, movementId) &&
+        (
+          isOwner() ||
+          (
+            isWorker() &&
+            request.resource.data.type == 'sale' &&
+            request.resource.data.quantity_change < 0
+          )
+        );
+
+      allow update, delete: if false;
+    }
+
+    // ===============================================================
+    // 8. POS Transactions (`transactions/{transactionId}`)
+    // ===============================================================
+    match /transactions/{transactionId} {
+      allow read: if isActiveUser();
+
+      // Cash transactions start as 'paid'; QRIS transactions start as 'pending'
+      // (or 'paid' if settled offline prior to first sync).
+      allow create: if isActiveUser() &&
+        isValidTransaction(request.resource.data, transactionId) &&
+        request.resource.data.status in ['pending', 'paid'] &&
+        (
+          (request.resource.data.payment_method == 'cash' &&
+            request.resource.data.status == 'paid') ||
+          (request.resource.data.payment_method == 'qris' &&
+            request.resource.data.status in ['pending', 'paid'])
+        );
+
+      // Only pending transactions may transition to a terminal status.
+      // All financial totals, payment metadata, and line items are strictly immutable.
+      allow update: if isActiveUser() &&
+        isValidTransaction(request.resource.data, transactionId) &&
+        resource.data.status == 'pending' &&
+        request.resource.data.status in ['paid', 'expired', 'failed', 'cancelled'] &&
+        (
+          (request.resource.data.status == 'paid' &&
+            'paid_at' in request.resource.data &&
+            isValidIsoDateString(request.resource.data.paid_at)) ||
+          (request.resource.data.status != 'paid' &&
+            request.resource.data.get('paid_at', null) == null)
+        ) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status',
+          'paid_at',
+          'updated_at',
+          'synced_at'
+        ]) &&
+        areImmutableFieldsUnchanged([
+          'remote_id',
+          'invoice_number',
+          'payment_method',
+          'subtotal',
+          'discount_amount',
+          'tax_amount',
+          'total_amount',
+          'total_hpp',
+          'items',
+          'created_at'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // 9. Expense Categories (`expense_categories/{categoryId}`) — Owner-only
+    // ===============================================================
+    match /expense_categories/{categoryId} {
+      allow read: if isOwner();
+
+      allow create: if isOwner() &&
+        isValidExpenseCategory(request.resource.data, categoryId);
+
+      allow update: if isOwner() &&
+        isValidExpenseCategory(request.resource.data, categoryId) &&
+        areImmutableFieldsUnchanged(['remote_id', 'created_at']);
+
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // 10. Expenses (`expenses/{expenseId}`) — Owner-only
+    // ===============================================================
+    match /expenses/{expenseId} {
+      allow read: if isOwner();
+
+      allow create: if isOwner() &&
+        isValidExpense(request.resource.data, expenseId);
+
+      allow update: if isOwner() &&
+        isValidExpense(request.resource.data, expenseId) &&
+        areImmutableFieldsUnchanged(['remote_id', 'created_at']);
+
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // 11. Activity Logs (`activity_logs/{logId}`) — Immutable Audit Trail
+    // ===============================================================
+    match /activity_logs/{logId} {
+      allow read: if isOwner();
+
+      // Active users may append audit logs, and actor_role must match their actual role.
+      allow create: if isActiveUser() &&
+        isValidActivityLog(request.resource.data, logId) &&
+        request.resource.data.actor_role == userDoc().data.role;
+
+      allow update, delete: if false;
+    }
+
+    // ===============================================================
+    // 12. Notifications (`notifications/{notificationId}`)
+    // ===============================================================
+    match /notifications/{notificationId} {
+      allow read: if isOwner();
+
+      // Owners may create any notification; Workers may only emit unread low_stock alerts.
+      allow create: if isActiveUser() &&
+        isValidNotification(request.resource.data, notificationId) &&
+        (
+          isOwner() ||
+          (
+            isWorker() &&
+            request.resource.data.type == 'low_stock' &&
+            request.resource.data.is_read == false
+          )
+        );
+
+      // Only Owners may mark notifications read; content fields remain immutable.
+      allow update: if isOwner() &&
+        isValidNotification(request.resource.data, notificationId) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'is_read',
+          'updated_at',
+          'synced_at'
+        ]) &&
+        areImmutableFieldsUnchanged([
+          'remote_id',
+          'title',
+          'body',
+          'type',
+          'created_at'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // Default Catch-All Deny
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

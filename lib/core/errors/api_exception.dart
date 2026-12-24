@@ -5,11 +5,13 @@ class ApiException implements Exception {
     required this.message,
     this.statusCode,
     this.validationErrors = const {},
+    this.isNetworkError = false,
   });
 
   final String message;
   final int? statusCode;
   final Map<String, List<String>> validationErrors;
+  final bool isNetworkError;
 
   bool get isUnauthorized => statusCode == 401;
   bool get isForbidden => statusCode == 403;

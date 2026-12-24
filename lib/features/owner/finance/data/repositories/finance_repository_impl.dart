@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../../core/backend/hybrid_finance_dashboard_operations_repositories.dart';
 import '../../../../../core/constants/api_endpoints.dart';
 import '../../../../../core/constants/app_config.dart';
 import '../../../../../core/errors/api_exception.dart';
@@ -292,8 +293,10 @@ class FinanceRepositoryImpl implements FinanceRepository {
 }
 
 final financeRepositoryProvider = Provider<FinanceRepository>((ref) {
-  if (AppConfig.isMockApiEnabled) {
-    return MockFinanceRepository(ref.watch(mockOwnerStoreProvider));
-  }
-  return FinanceRepositoryImpl(ref.watch(dioProvider));
+  return switch (AppConfig.backendMode) {
+    BackendMode.mock =>
+      MockFinanceRepository(ref.watch(mockOwnerStoreProvider)),
+    BackendMode.restApi => FinanceRepositoryImpl(ref.watch(dioProvider)),
+    BackendMode.hybrid => ref.watch(hybridFinanceRepositoryProvider),
+  };
 });

@@ -13,7 +13,7 @@ import '../../../../core/widgets/empty_state.dart';
 import '../../../../core/widgets/error_retry_view.dart';
 import '../../../../core/widgets/loading_skeleton.dart';
 import '../../../../core/widgets/motion_widgets.dart';
-import '../../../../core/widgets/roast_ledger_logo.dart';
+import '../../../../core/widgets/product_image_frame.dart';
 import '../../../../core/widgets/status_badge.dart';
 import '../../../owner/catalog/domain/entities/product.dart';
 import '../../../owner/catalog/presentation/providers/catalog_controller.dart';
@@ -411,20 +411,12 @@ class _PosProductTile extends StatelessWidget {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      Container(
-                        decoration: BoxDecoration(
-                          color: AppColors.secondarySurface,
-                          borderRadius: BorderRadius.circular(AppRadius.input),
-                        ),
-                        clipBehavior: Clip.antiAlias,
-                        child: product.localImageBytes != null
-                            ? Image.memory(
-                                product.localImageBytes!,
-                                fit: BoxFit.cover,
-                              )
-                            : const Center(
-                                child: CoffeeCupGlyph(size: 34),
-                              ),
+                      ProductImageFrame(
+                        localImageBytes: product.localImageBytes,
+                        imageUrl: product.imageUrl,
+                        borderRadius: AppRadius.input,
+                        placeholderIconSize: 34,
+                        showBorder: false,
                       ),
                       if (quantityInCart > 0)
                         Positioned(

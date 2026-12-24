@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/backend/hybrid_auth_repositories.dart';
 import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/constants/app_config.dart';
 import '../../../../core/errors/api_exception.dart';
@@ -109,12 +110,12 @@ class AuthRepositoryImpl implements AuthRepository {
 }
 
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
-  if (AppConfig.isMockApiEnabled) {
-    return MockAuthRepository(
-      ref.watch(mockApiStoreProvider),
-      ref.watch(secureStorageServiceProvider),
-    );
-  }
-  final dio = ref.watch(dioProvider);
-  return AuthRepositoryImpl(dio);
+  return switch (AppConfig.backendMode) {
+    BackendMode.mock => MockAuthRepository(
+        ref.watch(mockApiStoreProvider),
+        ref.watch(secureStorageServiceProvider),
+      ),
+    BackendMode.restApi => AuthRepositoryImpl(ref.watch(dioProvider)),
+    BackendMode.hybrid => ref.watch(hybridAuthRepositoryProvider),
+  };
 });

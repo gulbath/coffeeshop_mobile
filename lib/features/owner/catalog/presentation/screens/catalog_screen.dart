@@ -13,7 +13,7 @@ import '../../../../../core/widgets/error_retry_view.dart';
 import '../../../../../core/widgets/ios_content_frame.dart';
 import '../../../../../core/widgets/loading_skeleton.dart';
 import '../../../../../core/widgets/motion_widgets.dart';
-import '../../../../../core/widgets/roast_ledger_logo.dart';
+import '../../../../../core/widgets/product_image_frame.dart';
 import '../../../../../core/widgets/status_badge.dart';
 import '../../domain/entities/product.dart';
 import '../../domain/entities/product_category.dart';
@@ -53,12 +53,20 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
   Future<void> _addItem() async {
     final state = ref.read(catalogControllerProvider);
     if (_segment == _CatalogSegment.products) {
+      if (state.categories.isEmpty) {
+        _showSnack(
+          'Buat minimal 1 kategori di tab Kategori terlebih dahulu sebelum menambah produk.',
+          isError: true,
+        );
+        setState(() => _segment = _CatalogSegment.categories);
+        return;
+      }
       final saved = await showProductFormSheet(
         context,
         categories: state.categories,
       );
       if (saved == true && mounted) {
-        _showSnack('Produk baru berhasil ditambahkan.');
+        _showSnack('Produk baru beserta resepnya berhasil ditambahkan.');
       }
     } else {
       final saved = await showCategoryFormSheet(context);
@@ -75,7 +83,7 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
         title: const Text('Nonaktifkan Produk'),
         content: Text(
           product.hasTransactions
-              ? '${product.name} sudah memiliki riwayat transaksi sehingga akan dinonaktifkan (bukan dihapus permanen) agar laporan keuangan tetap akurat.'
+              ? '${product.name} sudah memiliki riwayat transaksi sehingga akan dinonaktifkan agar laporan keuangan tetap akurat.'
               : 'Nonaktifkan ${product.name}? Produk tidak akan tampil di POS Kasir.',
         ),
         actions: [
@@ -99,6 +107,41 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
     if (!mounted) return;
     _showSnack(
       err ?? 'Produk ${product.name} telah dinonaktifkan.',
+      isError: err != null,
+    );
+  }
+
+  Future<void> _confirmDeleteProduct(Product product) async {
+    final confirmed = await showCupertinoDialog<bool>(
+      context: context,
+      builder: (dialogContext) => CupertinoAlertDialog(
+        title: const Text('Hapus Menu'),
+        content: Text(
+          product.hasTransactions
+              ? 'Hapus menu "${product.name}" dari daftar katalog dan POS? Riwayat transaksi terdahulu tetap aman di laporan keuangan.'
+              : 'Yakin ingin menghapus menu "${product.name}" beserta resepnya? Tindakan ini tidak dapat dibatalkan.',
+        ),
+        actions: [
+          CupertinoDialogAction(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Batal'),
+          ),
+          CupertinoDialogAction(
+            isDestructiveAction: true,
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final err = await ref
+        .read(catalogControllerProvider.notifier)
+        .deleteProduct(product);
+    if (!mounted) return;
+    _showSnack(
+      err ?? 'Menu ${product.name} berhasil dihapus.',
       isError: err != null,
     );
   }
@@ -138,63 +181,63 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
       ),
       body: SafeArea(
         child: IosContentFrame(
+          maxWidth: 1120,
           child: RefreshIndicator(
-          color: AppColors.primary,
-          onRefresh: () =>
-              ref.read(catalogControllerProvider.notifier).loadAll(),
-          child: ListView(
-            padding: const EdgeInsets.all(AppSpacing.screenMargin),
-            children: [
-              CupertinoSlidingSegmentedControl<_CatalogSegment>(
-                key: const Key('catalog_segment_control'),
-                groupValue: _segment,
-                backgroundColor: AppColors.secondarySurface,
-                thumbColor: AppColors.surface,
-                onValueChanged: (value) {
-                  if (value != null) setState(() => _segment = value);
-                },
-                children: {
-                  _CatalogSegment.products: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Text(
-                      'Produk (${state.products.length})',
-                      style: AppTypography.labelMd(
-                        color: _segment == _CatalogSegment.products
-                            ? AppColors.textPrimary
-                            : AppColors.textSecondary,
+            color: AppColors.primary,
+            onRefresh: () =>
+                ref.read(catalogControllerProvider.notifier).loadAll(),
+            child: ListView(
+              padding: const EdgeInsets.all(AppSpacing.screenMargin),
+              children: [
+                CupertinoSlidingSegmentedControl<_CatalogSegment>(
+                  key: const Key('catalog_segment_control'),
+                  groupValue: _segment,
+                  backgroundColor: AppColors.secondarySurface,
+                  thumbColor: AppColors.surface,
+                  onValueChanged: (value) {
+                    if (value != null) setState(() => _segment = value);
+                  },
+                  children: {
+                    _CatalogSegment.products: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Text(
+                        'Produk (${state.products.length})',
+                        style: AppTypography.labelMd(
+                          color: _segment == _CatalogSegment.products
+                              ? AppColors.textPrimary
+                              : AppColors.textSecondary,
+                        ),
                       ),
                     ),
-                  ),
-                  _CatalogSegment.categories: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Text(
-                      'Kategori (${state.categories.length})',
-                      style: AppTypography.labelMd(
-                        color: _segment == _CatalogSegment.categories
-                            ? AppColors.textPrimary
-                            : AppColors.textSecondary,
+                    _CatalogSegment.categories: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Text(
+                        'Kategori (${state.categories.length})',
+                        style: AppTypography.labelMd(
+                          color: _segment == _CatalogSegment.categories
+                              ? AppColors.textPrimary
+                              : AppColors.textSecondary,
+                        ),
                       ),
                     ),
-                  ),
-                },
-              ),
-              const SizedBox(height: AppSpacing.md),
-
-              if (state.isLoading && state.products.isEmpty)
-                const SkeletonListView(itemCount: 4, itemHeight: 96)
-              else if (state.errorMessage != null && state.products.isEmpty)
-                ErrorRetryView(
-                  message: state.errorMessage!,
-                  onRetry: () =>
-                      ref.read(catalogControllerProvider.notifier).loadAll(),
-                )
-              else if (_segment == _CatalogSegment.products)
-                _buildProductsSection(state)
-              else
-                _buildCategoriesSection(state),
-            ],
+                  },
+                ),
+                const SizedBox(height: AppSpacing.md),
+                if (state.isLoading && state.products.isEmpty)
+                  const SkeletonListView(itemCount: 4, itemHeight: 112)
+                else if (state.errorMessage != null && state.products.isEmpty)
+                  ErrorRetryView(
+                    message: state.errorMessage!,
+                    onRetry: () =>
+                        ref.read(catalogControllerProvider.notifier).loadAll(),
+                  )
+                else if (_segment == _CatalogSegment.products)
+                  _buildProductsSection(state)
+                else
+                  _buildCategoriesSection(state),
+              ],
+            ),
           ),
-        ),
         ),
       ),
     );
@@ -261,36 +304,57 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
             onAction: _addItem,
           )
         else
-          for (int i = 0; i < products.length; i++) ...[
-            StaggeredListItem(
-              index: i,
-              child: _ProductCard(
-                product: products[i],
-                onToggleAvailable: (val) async {
-                  final err = await ref
-                      .read(catalogControllerProvider.notifier)
-                      .toggleAvailability(products[i], val);
-                  if (err != null && mounted) {
-                    _showSnack(err, isError: true);
-                  }
-                },
-                onEdit: () async {
-                  final saved = await showProductFormSheet(
-                    context,
-                    categories: state.categories,
-                    product: products[i],
-                  );
-                  if (saved == true && mounted) {
-                    _showSnack('Produk ${products[i].name} diperbarui.');
-                  }
-                },
-                onRecipe: () => context
-                    .push(AppRoutes.ownerProductRecipePath(products[i].id)),
-                onDeactivate: () => _confirmDeactivateProduct(products[i]),
-              ),
-            ),
-            const SizedBox(height: AppSpacing.gutter),
-          ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final columns = constraints.maxWidth >= 780 ? 2 : 1;
+              const spacing = AppSpacing.gutter;
+              final cardWidth =
+                  (constraints.maxWidth - (spacing * (columns - 1))) / columns;
+
+              return Wrap(
+                spacing: spacing,
+                runSpacing: spacing,
+                children: [
+                  for (int i = 0; i < products.length; i++)
+                    SizedBox(
+                      width: cardWidth,
+                      child: StaggeredListItem(
+                        index: i,
+                        child: _ProductCard(
+                          product: products[i],
+                          onToggleAvailable: (val) async {
+                            final err = await ref
+                                .read(catalogControllerProvider.notifier)
+                                .toggleAvailability(products[i], val);
+                            if (err != null && mounted) {
+                              _showSnack(err, isError: true);
+                            }
+                          },
+                          onEdit: () async {
+                            final saved = await showProductFormSheet(
+                              context,
+                              categories: state.categories,
+                              product: products[i],
+                            );
+                            if (saved == true && mounted) {
+                              _showSnack(
+                                'Produk ${products[i].name} diperbarui.',
+                              );
+                            }
+                          },
+                          onRecipe: () => context.push(
+                            AppRoutes.ownerProductRecipePath(products[i].id),
+                          ),
+                          onDeactivate: () =>
+                              _confirmDeactivateProduct(products[i]),
+                          onDelete: () => _confirmDeleteProduct(products[i]),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
       ],
     );
   }
@@ -335,6 +399,7 @@ class _ProductCard extends StatelessWidget {
     required this.onEdit,
     required this.onRecipe,
     required this.onDeactivate,
+    required this.onDelete,
   });
 
   final Product product;
@@ -342,9 +407,13 @@ class _ProductCard extends StatelessWidget {
   final VoidCallback onEdit;
   final VoidCallback onRecipe;
   final VoidCallback onDeactivate;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
+    final hasMargin = product.estimatedHpp > 0;
+    final marginPct = product.grossMarginPercent;
+
     return Card(
       key: Key('product_card_${product.id}'),
       child: Padding(
@@ -354,37 +423,34 @@ class _ProductCard extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 56,
-                  height: 56,
-                  clipBehavior: Clip.antiAlias,
-                  decoration: BoxDecoration(
-                    color: AppColors.secondarySurface,
-                    borderRadius: BorderRadius.circular(AppRadius.input),
+                // Bingkai gambar 1:1 proporsional & tajam (88x88)
+                SizedBox(
+                  width: 88,
+                  height: 88,
+                  child: ProductImageFrame(
+                    localImageBytes: product.localImageBytes,
+                    imageUrl: product.imageUrl,
+                    borderRadius: AppRadius.card,
+                    placeholderIconSize: 34,
                   ),
-                  child: product.localImageBytes != null
-                      ? Image.memory(
-                          product.localImageBytes!,
-                          fit: BoxFit.cover,
-                        )
-                      : const Center(
-                          child: CoffeeCupGlyph(size: 28),
-                        ),
                 ),
-                const SizedBox(width: AppSpacing.gutter),
+                const SizedBox(width: AppSpacing.md),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Expanded(
                             child: Text(
                               product.name,
                               style: AppTypography.titleSm(),
+                              maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
+                          const SizedBox(width: AppSpacing.sm),
                           StatusBadge(
                             label: !product.isActive
                                 ? 'Nonaktif'
@@ -399,17 +465,32 @@ class _ProductCard extends StatelessWidget {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 3),
                       Text(
                         '${product.categoryName}${product.sku != null ? ' • ${product.sku}' : ''}',
                         style: AppTypography.labelSm(
                           color: AppColors.textSecondary,
                         ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      const SizedBox(height: 6),
+                      if (product.description != null &&
+                          product.description!.trim().isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          product.description!,
+                          style: AppTypography.labelSm(
+                            color: AppColors.textSecondary,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                      const SizedBox(height: 8),
                       Wrap(
-                        spacing: AppSpacing.gutter,
+                        spacing: AppSpacing.sm,
                         runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Text(
                             FormatRupiah.format(product.price),
@@ -417,12 +498,23 @@ class _ProductCard extends StatelessWidget {
                               color: AppColors.primary,
                             ).tabular,
                           ),
-                          if (product.estimatedHpp > 0)
-                            Text(
-                              'HPP ${FormatRupiah.format(product.estimatedHpp)}',
-                              style: AppTypography.labelSm(
-                                color: AppColors.textSecondary,
-                              ).tabular,
+                          if (hasMargin)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.secondarySurface,
+                                borderRadius:
+                                    BorderRadius.circular(AppRadius.base),
+                              ),
+                              child: Text(
+                                'HPP ${FormatRupiah.format(product.estimatedHpp)} • ${marginPct.toStringAsFixed(0)}%',
+                                style: AppTypography.labelSm(
+                                  color: AppColors.secondaryDark,
+                                ).tabular,
+                              ),
                             ),
                         ],
                       ),
@@ -432,13 +524,13 @@ class _ProductCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: AppSpacing.gutter),
-            const Divider(),
+            const Divider(height: 1),
             const SizedBox(height: AppSpacing.sm),
             Row(
               children: [
                 Expanded(
                   child: Wrap(
-                    spacing: 2,
+                    spacing: 4,
                     runSpacing: 4,
                     children: [
                       TextButton.icon(
@@ -451,7 +543,7 @@ class _ProductCard extends StatelessWidget {
                         ),
                         icon: const Icon(
                           CupertinoIcons.list_bullet_below_rectangle,
-                          size: 16,
+                          size: 15,
                         ),
                         label: const Text('Resep'),
                       ),
@@ -463,7 +555,7 @@ class _ProductCard extends StatelessWidget {
                           minimumSize: Size.zero,
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
-                        icon: const Icon(CupertinoIcons.pencil, size: 16),
+                        icon: const Icon(CupertinoIcons.pencil, size: 15),
                         label: const Text('Ubah'),
                       ),
                       if (product.isActive)
@@ -471,13 +563,25 @@ class _ProductCard extends StatelessWidget {
                           key: Key('product_deactivate_button_${product.id}'),
                           onPressed: onDeactivate,
                           style: TextButton.styleFrom(
-                            foregroundColor: AppColors.error,
+                            foregroundColor: AppColors.warning,
                             padding: const EdgeInsets.symmetric(horizontal: 6),
                             minimumSize: Size.zero,
                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           ),
                           child: const Text('Nonaktifkan'),
                         ),
+                      TextButton.icon(
+                        key: Key('product_delete_button_${product.id}'),
+                        onPressed: onDelete,
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppColors.error,
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        icon: const Icon(CupertinoIcons.trash, size: 15),
+                        label: const Text('Hapus'),
+                      ),
                     ],
                   ),
                 ),

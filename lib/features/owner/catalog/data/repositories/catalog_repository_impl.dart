@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../../core/backend/hybrid_catalog_inventory_repositories.dart';
 import '../../../../../core/constants/api_endpoints.dart';
 import '../../../../../core/constants/app_config.dart';
 import '../../../../../core/errors/api_exception.dart';
@@ -255,11 +256,22 @@ class CatalogRepositoryImpl implements CatalogRepository {
       throw ApiException.fromDioException(error);
     }
   }
+
+  @override
+  Future<void> deleteProduct(int id) async {
+    try {
+      await _dio.delete<dynamic>(ApiEndpoints.productById(id));
+    } on DioException catch (error) {
+      throw ApiException.fromDioException(error);
+    }
+  }
 }
 
 final catalogRepositoryProvider = Provider<CatalogRepository>((ref) {
-  if (AppConfig.isMockApiEnabled) {
-    return MockCatalogRepository(ref.watch(mockOwnerStoreProvider));
-  }
-  return CatalogRepositoryImpl(ref.watch(dioProvider));
+  return switch (AppConfig.backendMode) {
+    BackendMode.mock =>
+      MockCatalogRepository(ref.watch(mockOwnerStoreProvider)),
+    BackendMode.restApi => CatalogRepositoryImpl(ref.watch(dioProvider)),
+    BackendMode.hybrid => ref.watch(hybridCatalogRepositoryProvider),
+  };
 });

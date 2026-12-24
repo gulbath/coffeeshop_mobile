@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../../core/errors/api_exception.dart';
+import '../../../inventory/data/repositories/inventory_repository_impl.dart';
+import '../../../inventory/domain/repositories/inventory_repository.dart';
 import '../../data/repositories/catalog_repository_impl.dart';
 import '../../domain/entities/product.dart';
 import '../../domain/entities/product_category.dart';
@@ -71,10 +73,12 @@ class CatalogState {
 
 class CatalogController extends Notifier<CatalogState> {
   late CatalogRepository _repository;
+  late InventoryRepository _inventoryRepository;
 
   @override
   CatalogState build() {
     _repository = ref.watch(catalogRepositoryProvider);
+    _inventoryRepository = ref.watch(inventoryRepositoryProvider);
     return const CatalogState();
   }
 
@@ -185,14 +189,23 @@ class CatalogController extends Notifier<CatalogState> {
     required int categoryId,
     required String name,
     required double price,
+    required List<({int ingredientId, double quantity})> recipeItems,
     String? sku,
     String? description,
     bool isAvailable = true,
     SelectedUploadImage? image,
   }) async {
+    if (recipeItems.isEmpty) {
+      state = state.copyWith(
+        formErrorMessage:
+            'Masukkan minimal 1 bahan baku resep terlebih dahulu sebelum membuat produk.',
+      );
+      return false;
+    }
+
     state = state.copyWith(isSubmitting: true, clearFormError: true);
     try {
-      await _repository.createProduct(
+      final created = await _repository.createProduct(
         categoryId: categoryId,
         name: name,
         price: price,
@@ -200,6 +213,10 @@ class CatalogController extends Notifier<CatalogState> {
         description: description,
         isAvailable: isAvailable,
         image: image,
+      );
+      await _inventoryRepository.saveProductRecipe(
+        productId: created.id,
+        items: recipeItems,
       );
       await loadAll();
       state = state.copyWith(isSubmitting: false);
@@ -293,6 +310,18 @@ class CatalogController extends Notifier<CatalogState> {
       return error.message;
     } catch (_) {
       return 'Gagal menonaktifkan produk.';
+    }
+  }
+
+  Future<String?> deleteProduct(Product product) async {
+    try {
+      await _repository.deleteProduct(product.id);
+      await loadAll();
+      return null;
+    } on ApiException catch (error) {
+      return error.message;
+    } catch (_) {
+      return 'Gagal menghapus produk.';
     }
   }
 }

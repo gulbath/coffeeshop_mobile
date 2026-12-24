@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../../core/backend/hybrid_finance_dashboard_operations_repositories.dart';
 import '../../../../../core/constants/api_endpoints.dart';
 import '../../../../../core/constants/app_config.dart';
 import '../../../../../core/errors/api_exception.dart';
@@ -105,8 +106,10 @@ class OperationsRepositoryImpl implements OperationsRepository {
 }
 
 final operationsRepositoryProvider = Provider<OperationsRepository>((ref) {
-  if (AppConfig.isMockApiEnabled) {
-    return MockOperationsRepository(ref.watch(mockOwnerStoreProvider));
-  }
-  return OperationsRepositoryImpl(ref.watch(dioProvider));
+  return switch (AppConfig.backendMode) {
+    BackendMode.mock =>
+      MockOperationsRepository(ref.watch(mockOwnerStoreProvider)),
+    BackendMode.restApi => OperationsRepositoryImpl(ref.watch(dioProvider)),
+    BackendMode.hybrid => ref.watch(hybridOperationsRepositoryProvider),
+  };
 });

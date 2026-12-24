@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/constants/app_config.dart';
+import '../features/auth/presentation/providers/auth_controller.dart';
 import 'router.dart';
 import 'theme/app_theme.dart';
 
@@ -38,11 +41,41 @@ class IosSmoothScrollBehavior extends MaterialScrollBehavior {
   }
 }
 
-class CoffeeShopApp extends ConsumerWidget {
+class CoffeeShopApp extends ConsumerStatefulWidget {
   const CoffeeShopApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<CoffeeShopApp> createState() => _CoffeeShopAppState();
+}
+
+class _CoffeeShopAppState extends ConsumerState<CoffeeShopApp>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Background -> Foreground / kembali dari App Switcher:
+    // Jangan pernah memutar ulang Splash Screen; pertahankan halaman terakhir
+    // dan validasi ulang sesi secara senyap bila pengguna sedang login.
+    if (state == AppLifecycleState.resumed) {
+      unawaited(
+        ref.read(authControllerProvider.notifier).revalidateActiveSession(),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final router = ref.watch(appRouterProvider);
 
     return MaterialApp.router(

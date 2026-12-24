@@ -39,9 +39,39 @@ class AppMotion {
   static const Duration medium = Duration(milliseconds: 280);
   static const Duration menuOpen = Duration(milliseconds: 220);
   static const Duration menuClose = Duration(milliseconds: 200);
+  static const Duration screenFade = Duration(milliseconds: 350);
 
   // 5. Origin menu scale start
   static const double originMenuInitialScale = 0.86;
+
+  /// Transisi fade lembut (350 ms ease-out) khusus perpindahan dari Splash
+  /// menuju halaman Login / halaman utama. Mendukung reduced motion.
+  static CustomTransitionPage<T> buildFadePage<T>({
+    required GoRouterState state,
+    required Widget child,
+    Duration duration = screenFade,
+  }) {
+    return CustomTransitionPage<T>(
+      key: state.pageKey,
+      transitionDuration: duration,
+      reverseTransitionDuration: fast,
+      child: child,
+      transitionsBuilder: (context, animation, secondaryAnimation, child) {
+        if (MediaQuery.disableAnimationsOf(context)) {
+          return child;
+        }
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: easeOutSoft,
+          reverseCurve: easeOutSoft,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: child,
+        );
+      },
+    );
+  }
 
   /// Transisi halaman GoRouter standar: 240 ms ease-out (tanpa linear).
   static CustomTransitionPage<T> buildPage<T>({

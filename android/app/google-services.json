@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "9109226242",
+    "project_id": "lima-coffeeshop",
+    "storage_bucket": "lima-coffeeshop.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:9109226242:android:02a7c3123717eccec7381b",
+        "android_client_info": {
+          "package_name": "com.coffeeshop.coffeeshop_mobile"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAodosbEW51em3CcTSf9Vs_ttNmve73P7A"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
