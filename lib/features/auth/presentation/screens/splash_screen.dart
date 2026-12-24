@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/bootstrap/app_bootstrap_provider.dart';
 import '../../../../core/widgets/lima_official_logo.dart';
 import '../providers/auth_controller.dart';
 import '../providers/auth_state.dart';
@@ -90,9 +92,22 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   void _triggerSessionCheck() {
     if (_sessionCheckTriggered) return;
     _sessionCheckTriggered = true;
+    unawaited(_waitBootstrapAndCheckSession());
+  }
+
+  Future<void> _waitBootstrapAndCheckSession() async {
+    try {
+      await ref.read(appBootstrapFutureProvider);
+    } catch (_) {
+      // Tetap lanjutkan pemeriksaan sesi lokal walau inisialisasi cloud gagal.
+    }
+    if (!mounted) return;
     final authState = ref.read(authControllerProvider);
     if (authState.status == AuthStatus.unknown) {
-      ref.read(authControllerProvider.notifier).checkSession();
+      await ref.read(authControllerProvider.notifier).checkSession();
+    }
+    if (mounted) {
+      _tryCompleteSplashGate();
     }
   }
 
