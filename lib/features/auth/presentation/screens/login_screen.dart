@@ -129,7 +129,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               child: AnimatedBuilder(
                 animation: _enterController,
                 builder: (context, child) {
-                  if (reduceMotion) return child!;
+                  if (reduceMotion || _enterController.isCompleted) {
+                    return child!;
+                  }
                   return Opacity(
                     opacity: _fadeAnimation.value,
                     child: Transform.translate(
@@ -146,12 +148,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                     Column(
                       children: [
                         Container(
+                          key: const Key('login_logo_badge'),
                           width: 96,
                           height: 96,
-                          padding: const EdgeInsets.all(16),
                           decoration: BoxDecoration(
                             color: LoginScreen.cardColor,
-                            shape: BoxShape.circle,
+                            borderRadius: BorderRadius.circular(48),
+                            border: Border.all(
+                              color: LoginScreen.primaryColor
+                                  .withValues(alpha: 0.06),
+                              width: 1,
+                            ),
                             boxShadow: [
                               BoxShadow(
                                 color: LoginScreen.primaryColor
@@ -161,10 +168,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                               ),
                             ],
                           ),
-                          child: Semantics(
-                            label: 'LIMA coffee to go',
-                            image: true,
-                            child: const LimaOfficialLogoImage(),
+                          child: ClipOval(
+                            child: Padding(
+                              padding: const EdgeInsets.all(14),
+                              child: Semantics(
+                                label: 'LIMA coffee to go',
+                                image: true,
+                                child: const LimaOfficialLogoImage(),
+                              ),
+                            ),
                           ),
                         ),
                         const SizedBox(height: 16),

@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Merender aset logo resmi LIMA coffee to go (`assets/images/lima_logo.png`)
-/// dalam warna Pure Black (`#000000`) dengan latar putih diubah menjadi
-/// transparan secara halus (luminance-to-alpha), sehingga menyatu sempurna
-/// pada latar Soft Lavender Gray (`#F3F2F6`) maupun Pure White (`#FFFFFF`)
-/// tanpa mengubah proporsi atau tipografi logo resmi.
+/// Merender aset logo resmi LIMA coffee to go dengan latar belakang transparan
+/// asli (`assets/images/lima_logo_transparent.png`) dalam warna Pure Black
+/// (`#000000`) tanpa mengubah proporsi atau tipografi logo resmi.
+///
+/// Menggunakan PNG transparan siap pakai (bukan `ColorFilter.matrix` runtime)
+/// agar 100% stabil di semua GPU Android/iOS/Web tanpa artefak kotak putih
+/// maupun overhead `saveLayer`.
 class LimaOfficialLogoImage extends StatelessWidget {
   const LimaOfficialLogoImage({
     super.key,
@@ -13,18 +15,7 @@ class LimaOfficialLogoImage extends StatelessWidget {
     this.height,
   });
 
-  static const String assetPath = 'assets/images/lima_logo.png';
-
-  /// Mengubah piksel putih menjadi transparan penuh dan piksel hitam tetap
-  /// Pure Black (`#000000`) dengan anti-aliasing tepi yang halus.
-  static const ColorFilter pureBlackTransparentFilter = ColorFilter.matrix(
-    <double>[
-      0, 0, 0, 0, 0,
-      0, 0, 0, 0, 0,
-      0, 0, 0, 0, 0,
-      -0.299, -0.587, -0.114, 0, 255,
-    ],
-  );
+  static const String assetPath = 'assets/images/lima_logo_transparent.png';
 
   final BoxFit fit;
   final double? width;
@@ -32,17 +23,14 @@ class LimaOfficialLogoImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ColorFiltered(
-      colorFilter: pureBlackTransparentFilter,
-      child: Image.asset(
-        assetPath,
-        width: width,
-        height: height,
-        fit: fit,
-        filterQuality: FilterQuality.high,
-        gaplessPlayback: true,
-        excludeFromSemantics: true,
-      ),
+    return Image.asset(
+      assetPath,
+      width: width,
+      height: height,
+      fit: fit,
+      filterQuality: FilterQuality.high,
+      gaplessPlayback: true,
+      excludeFromSemantics: true,
     );
   }
 }
